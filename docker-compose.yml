@@ -1,0 +1,34 @@
+# Production-style stack: the app plus its own Postgres, data kept in a Docker volume.
+# Usage: copy .env.example to .env, fill the values marked REQUIRED, then run: docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tabletap
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: tabletap
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tabletap -d tabletap"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://tabletap:${DB_PASSWORD}@db:5432/tabletap
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      PLATFORM_KEY: ${PLATFORM_KEY:?set PLATFORM_KEY in .env}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}
+    ports:
+      - "127.0.0.1:3000:3000"   # only Nginx on the same machine can reach it
+volumes:
+  pgdata:

@@ -1,0 +1,117 @@
+@base = http://localhost:3000
+@platformKey = localkey123
+
+### 0. Is the server alive?
+GET {{base}}/health
+
+### 1. Add a cafe. Send this ONCE. If it says "already exists" (409), just go on to step 2.
+POST {{base}}/api/platform/cafes
+x-platform-key: {{platformKey}}
+Content-Type: application/json
+
+{
+  "name": "Cafe Alpaa",
+  "slug": "cafe-alpaa",
+  "owner_email": "owner@alpaa.com",
+  "owner_password": "a-long-password",
+  "gstin": "07AABCU9603R1ZX",
+  "gst_rate_bp": 500,
+  "tables": 4,
+  "menu": [
+    { "category": "Coffee", "items": [
+      { "name": "Cappuccino", "price_paise": 18000, "description": "Espresso with steamed milk" },
+      { "name": "Cold Coffee", "price_paise": 20000 } ] },
+    { "category": "Snacks", "items": [
+      { "name": "Paneer Sandwich", "price_paise": 22000 },
+      { "name": "Chicken Burger", "price_paise": 24000, "is_veg": false } ] }
+  ]
+}
+
+### 2. Log in as the cafe owner
+# @name login
+POST {{base}}/api/admin/login
+Content-Type: application/json
+
+{ "email": "owner@alpha.com", "password": "a-long-password" }
+
+### 3. Get the table QR codes (the guest link comes from here)
+# @name tables
+GET {{base}}/api/admin/tables
+Authorization: Bearer {{login.response.body.token}}
+
+### 4. Guest scans the QR of the first table and sees the menu
+# @name menu
+GET {{base}}/api/m/{{tables.response.body.tables[0].qr_token}}/menu
+
+### 5. Guest places an order (prices come from the database, not from here)
+# @name order
+POST {{base}}/api/m/{{tables.response.body.tables[0].qr_token}}/orders
+Content-Type: application/json
+
+{
+  "items": [
+    { "menu_item_id": {{menu.response.body.categories[0].items[0].id}}, "qty": 2 },
+    { "menu_item_id": {{menu.response.body.categories[0].items[1].id}}, "qty": 1 }
+  ],
+  "note": "less sugar"
+}
+
+### 6. Guest pays (development stand-in for UPI). The answer includes the GST bill.
+POST {{base}}/api/m/{{tables.response.body.tables[0].qr_token}}/orders/{{order.response.body.order.public_id}}/mock-pay
+
+### 7. Guest checks the order status
+GET {{base}}/api/m/{{tables.response.body.tables[0].qr_token}}/orders/{{order.response.body.order.public_id}}
+
+### 8. Kitchen sees the paid order
+# @name orders
+GET {{base}}/api/admin/orders
+Authorization: Bearer {{login.response.body.token}}
+
+### 9. Kitchen starts preparing
+PATCH {{base}}/api/admin/orders/{{orders.response.body.orders[0].id}}/status
+Authorization: Bearer {{login.response.body.token}}
+Content-Type: application/json
+
+{ "status": "preparing" }
+
+### 10. Kitchen marks it ready
+PATCH {{base}}/api/admin/orders/{{orders.response.body.orders[0].id}}/status
+Authorization: Bearer {{login.response.body.token}}
+Content-Type: application/json
+
+{ "status": "ready" }
+
+### 11. Served to the table
+PATCH {{base}}/api/admin/orders/{{orders.response.body.orders[0].id}}/status
+Authorization: Bearer {{login.response.body.token}}
+Content-Type: application/json
+
+{ "status": "served" }
+
+### 12. Today's numbers
+GET {{base}}/api/admin/stats
+Authorization: Bearer {{login.response.body.token}}
+
+### 13. Bill register
+GET {{base}}/api/admin/invoices
+Authorization: Bearer {{login.response.body.token}}
+
+### 14. Menu with stock status
+# @name adminMenu
+GET {{base}}/api/admin/menu
+Authorization: Bearer {{login.response.body.token}}
+
+### 15. Put the first item back in stock (use false only when you want to test sold out)
+# @name adminMenu
+PATCH {{base}}/api/admin/menu-items/1
+Authorization: Bearer {{login.response.body.token}}
+Content-Type: application/json
+
+{ "available": true }
+
+### 16. Change the cafe's branding (guests see it at once)
+PUT {{base}}/api/admin/branding
+Authorization: Bearer {{login.response.body.token}}
+Content-Type: application/json
+
+{ "tagline": "Fresh and fast", "primary_color": "#0A5C4A", "accent_color": "#B84F1C", "layout": "grid" }
